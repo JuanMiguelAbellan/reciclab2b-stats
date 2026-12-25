@@ -5,6 +5,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -34,12 +36,21 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String providedKey = request.getHeader(HEADER);
-        if (providedKey == null || !providedKey.equals(expectedApiKey)) {
+        if (providedKey == null || !constantTimeEquals(providedKey, expectedApiKey)) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json");
             response.getWriter().write("{\"error\":\"missing or invalid " + HEADER + "\"}");
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    // String.equals() short-circuits on the first differing byte, so comparing a
+    // guessed key against the real one leaks how many leading characters matched
+    // through response timing. MessageDigest.isEqual always runs in time
+    // dependent only on the lengths given, not on where the bytes first differ.
+    private static boolean constantTimeEquals(String provided, String expected) {
+        return MessageDigest.isEqual(
+                provided.getBytes(StandardCharsets.UTF_8), expected.getBytes(StandardCharsets.UTF_8));
     }
 }
